@@ -305,6 +305,12 @@ table.scores td.num { text-align: right; font-variant-numeric: tabular-nums; whi
 table.scores tr.mine { background: #fff4d1; }
 table.scores tr.latest td:first-child { border-left: 5px solid var(--accent); }
 table.scores .words { font-family: "Courier New", Courier, monospace; font-weight: 700; min-width: 12rem; }
+.file-row .btn { flex: 0 1 auto; }
+.file-status { font-weight: 600; margin: 0.25rem 0; }
+.file-status:empty { display: none; }
+.file-status.ok { color: var(--success); }
+.file-status.bad { color: var(--error); }
+.file-help { font-size: 0.92rem; max-width: 72ch; }
 .rules { margin-bottom: 2rem; }
 .rules h3 { margin-bottom: 0.25rem; }
 .rules p, .rules li { max-width: 72ch; }

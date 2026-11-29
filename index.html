@@ -97,7 +97,14 @@
     <h2 id="scoreboard-heading" tabindex="-1">Scoreboard</h2>
     <p id="player-summary"></p>
     <div id="score-table"></div>
-    <button type="button" id="clear-scores" class="btn secondary">Clear saved scores</button>
+    <div class="button-row file-row">
+      <button type="button" id="export-scores" class="btn primary">Save scores to file</button>
+      <button type="button" id="import-scores" class="btn secondary">Load scores from file</button>
+      <button type="button" id="clear-scores" class="btn secondary">Clear saved scores</button>
+    </div>
+    <input type="file" id="import-file" accept=".json,application/json" class="visually-hidden" tabindex="-1" aria-hidden="true">
+    <p id="file-status" class="file-status" role="status" aria-live="polite"></p>
+    <p class="muted file-help">Scores are kept in this browser. Use <strong>Save scores to file</strong> to keep a JSON backup or move scores to another device. <strong>Load scores from file</strong> adds that file's games to the ones already here; games already saved are skipped, so you can keep loading and re-saving the same file over time.</p>
   </section>
 
   <section id="rules" class="rules" aria-labelledby="rules-heading">

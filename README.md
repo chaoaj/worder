@@ -6,6 +6,7 @@ Place letter cards below or to the right of cards on the table, then name words 
 
 - Words are checked against the public-domain ENABLE word list (`data/enable-words.json`, 2–16 letter words).
 - Fully playable by keyboard and screen reader: every board action is also an HTML button, the board is described with `describe()` and available as a table, and status updates are announced in a live region.
+- Scores are saved in the browser (`localStorage`). Use **Save scores to file** / **Load scores from file** on the scoreboard to back them up as JSON (`worder-scores-YYYY-MM-DD.json`) and merge them back in later; duplicate games are skipped.
 - Run from a local web server (e.g. VS Code Live Server); `loadJSON` will not work from `file://`.
 
 

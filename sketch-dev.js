@@ -29,7 +29,9 @@ const CARD_RATIO = 1.36;          // card height / width (matches the real cards
 const MAX_WORD_LENGTH = 16;     // longest words in data/enable-words.json
 const SCORES_KEY = 'worder.scores.v1';
 const NAME_KEY = 'worder.player.v1';
-const MAX_SAVED_GAMES = 200;
+const MAX_SAVED_GAMES = 2000;   // most recent games kept in the browser
+const SAVE_FILE_FORMAT = 'worder-scores';
+const SAVE_FILE_VERSION = 1;
 const SCOREBOARD_ROWS = 10;
 
 // Canvas palette
@@ -802,6 +804,10 @@ function grabUI() {
     playerSummary: $('player-summary'),
     scoreTable: $('score-table'),
     clearScores: $('clear-scores'),
+    exportScores: $('export-scores'),
+    importScores: $('import-scores'),
+    importFile: $('import-file'),
+    fileStatus: $('file-status'),
   });
 }
 
@@ -817,6 +823,9 @@ function wireUI() {
   ui.playerName.addEventListener('keydown', e => { if (e.key === 'Enter') ui.modeMust.focus(); });
   ui.clearScores.addEventListener('click', clearScores);
   ui.clearScores.addEventListener('blur', disarmClear);
+  ui.exportScores.addEventListener('click', exportScores);
+  ui.importScores.addEventListener('click', () => ui.importFile.click());
+  ui.importFile.addEventListener('change', importScores);
 }
 
 function setStatus(msg) { ui.status.textContent = msg; }
@@ -1008,8 +1017,7 @@ function saveGame() {
     date: new Date().toISOString(),
   };
   savedGames.push(record);
-  if (savedGames.length > MAX_SAVED_GAMES) savedGames = savedGames.slice(-MAX_SAVED_GAMES);
-  storageSet(SCORES_KEY, JSON.stringify(savedGames));
+  persistGames();
   latestGameId = record.id;
   return {
     firstGame: previousBest === null,
@@ -1031,6 +1039,7 @@ function renderScoreboard() {
     ui.playerSummary.textContent = `${playerName} has no saved games yet. Finish a game to get on the board.`;
   }
 
+  ui.exportScores.disabled = !savedGames.length;
   if (!savedGames.length) {
     ui.scoreTable.innerHTML = '';
     ui.clearScores.hidden = true;
@@ -1077,7 +1086,7 @@ function clearScores() {
   }
   savedGames = [];
   latestGameId = null;
-  storageSet(SCORES_KEY, JSON.stringify(savedGames));
+  persistGames();
   disarmClear();
   renderScoreboard();
   setStatus('All saved scores were deleted.');
@@ -1092,10 +1101,115 @@ function disarmClear() {
 function loadSavedGames() {
   try {
     const parsed = JSON.parse(storageGet(SCORES_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed.filter(g => g && typeof g.score === 'number') : [];
+    return Array.isArray(parsed) ? parsed.map(normalizeGame).filter(Boolean) : [];
   } catch (err) {
     return [];
   }
+}
+
+// Sort oldest -> newest, keep the newest MAX_SAVED_GAMES, write to the browser
+function persistGames() {
+  savedGames.sort((a, b) => a.date.localeCompare(b.date));
+  let trimmed = 0;
+  if (savedGames.length > MAX_SAVED_GAMES) {
+    trimmed = savedGames.length - MAX_SAVED_GAMES;
+    savedGames = savedGames.slice(-MAX_SAVED_GAMES);
+  }
+  storageSet(SCORES_KEY, JSON.stringify(savedGames));
+  return trimmed;
+}
+
+// ---------------------------------------------------------------------------
+// Save scores to / load scores from a JSON file
+// ---------------------------------------------------------------------------
+function exportScores() {
+  if (!savedGames.length) {
+    setFileStatus('There are no saved scores to save yet.', false);
+    return;
+  }
+  const data = {
+    format: SAVE_FILE_FORMAT,
+    version: SAVE_FILE_VERSION,
+    exported: new Date().toISOString(),
+    gameCount: savedGames.length,
+    games: savedGames,
+  };
+  const stamp = new Date().toISOString().slice(0, 10);
+  saveJSON(data, `worder-scores-${stamp}.json`);   // p5.js downloads the file
+  setFileStatus(`Saved ${savedGames.length} game${savedGames.length === 1 ? '' : 's'} to worder-scores-${stamp}.json (check your Downloads folder).`, true);
+}
+
+async function importScores(event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';           // allow loading the same file again later
+  if (!file) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (err) {
+    setFileStatus(`${file.name} isn't a valid JSON file.`, false);
+    return;
+  }
+  // Accept this game's save format, or a bare array of games
+  const incoming = Array.isArray(parsed) ? parsed
+    : parsed && Array.isArray(parsed.games) ? parsed.games : null;
+  if (!incoming || (!Array.isArray(parsed) && parsed.format && parsed.format !== SAVE_FILE_FORMAT)) {
+    setFileStatus(`${file.name} doesn't look like a (worder) scores file.`, false);
+    return;
+  }
+
+  const have = new Set(savedGames.map(g => g.id));
+  let added = 0, duplicates = 0, invalid = 0;
+  for (const raw of incoming) {
+    const g = normalizeGame(raw);
+    if (!g) { invalid++; continue; }
+    if (have.has(g.id)) { duplicates++; continue; }
+    have.add(g.id);
+    savedGames.push(g);
+    added++;
+  }
+  const trimmed = persistGames();
+  renderScoreboard();
+
+  const parts = [`Loaded ${added} new game${added === 1 ? '' : 's'} from ${file.name}`];
+  if (duplicates) parts.push(`${duplicates} already saved`);
+  if (invalid) parts.push(`${invalid} unreadable entr${invalid === 1 ? 'y' : 'ies'} skipped`);
+  let msg = parts.length > 1 ? `${parts[0]} (${parts.slice(1).join(', ')}).` : `${parts[0]}.`;
+  if (trimmed) msg += ` The oldest ${trimmed} game${trimmed === 1 ? ' was' : 's were'} dropped to stay under ${MAX_SAVED_GAMES}.`;
+  setFileStatus(msg, added > 0 || duplicates > 0);
+}
+
+function setFileStatus(msg, ok) {
+  ui.fileStatus.textContent = msg;
+  ui.fileStatus.className = `file-status ${ok ? 'ok' : 'bad'}`;
+}
+
+// Check and clean one saved game (from the browser or a loaded file)
+function normalizeGame(g) {
+  if (!g || typeof g !== 'object') return null;
+  const score = Number(g.score);
+  const date = new Date(g.date);
+  const card = CARDS.find(c => c.letter === String(g.restriction || '').toUpperCase());
+  const mode = g.mode === MUST || g.mode === CANNOT ? g.mode : null;
+  if (!Number.isFinite(score) || isNaN(date) || !card || !mode) return null;
+  const player = String(g.player ?? '').trim().slice(0, 24) || 'Player';
+  const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
+  return {
+    id: String(g.id || `${date.getTime()}-${player}-${score}`).slice(0, 80),
+    player,
+    score: Math.round(score),
+    mode,
+    restriction: card.letter,
+    restrictionValue: card.value,
+    row: int(g.row, 0, 8),
+    col: int(g.col, 0, 8),
+    cards: int(g.cards, 0, 8),
+    words: Array.isArray(g.words)
+      ? g.words.map(w => String(w).toUpperCase().replace(/[^A-Z]/g, '').slice(0, MAX_WORD_LENGTH)).filter(Boolean).slice(0, 20)
+      : [],
+    complete: Boolean(g.complete),
+    date: date.toISOString(),
+  };
 }
 
 // localStorage can be missing or blocked (private mode, some embeds)
