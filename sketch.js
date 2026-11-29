@@ -1,9 +1,877 @@
-function setup() {
-  createCanvas(400, 400);
-  // Help blind or low-vision users understand your sketch
-  describe("A 400 by 400 pixel gray canvas.");
+/*
+ * (worder) — a digital version of Jason Tagmire's Worder (Button Shy Games)
+ * Built for p5.js 2.4 (uses async setup() + await loadJSON(), no preload()).
+ *
+ * The canvas draws the table; every action is also available through
+ * the HTML controls in the side panel, so the game works with a keyboard
+ * and a screen reader.
+ */
+
+// ---------------------------------------------------------------------------
+// Card data: letters, point values and disc colours from the printed cards
+// ---------------------------------------------------------------------------
+const CARDS = [
+  { letter: 'C', value: 1, word: 'one',   color: '#75667b', colorName: 'purple' },
+  { letter: 'D', value: 2, word: 'two',   color: '#687f63', colorName: 'green' },
+  { letter: 'H', value: 4, word: 'four',  color: '#866e72', colorName: 'rose' },
+  { letter: 'L', value: 2, word: 'two',   color: '#7e805f', colorName: 'olive' },
+  { letter: 'M', value: 1, word: 'one',   color: '#647f74', colorName: 'teal' },
+  { letter: 'N', value: 5, word: 'five',  color: '#6a6d7c', colorName: 'blue-grey' },
+  { letter: 'R', value: 4, word: 'four',  color: '#857762', colorName: 'tan' },
+  { letter: 'T', value: 7, word: 'seven', color: '#817a5e', colorName: 'khaki' },
+  { letter: 'S', value: 4, word: 'four',  color: '#836d60', colorName: 'terracotta' },
+];
+
+const MUST = 'must';
+const CANNOT = 'cannot';
+const WORD_LIST_URL = 'data/enable-words.json';
+const CARD_RATIO = 1.36;          // card height / width (matches the real cards)
+
+// Canvas palette
+const WOOD = '#3b2618';
+const CARD_FACE = '#f2efe6';
+const CARD_EDGE = '#cfc6b0';
+const LABEL_INK = '#f4e9d0';      // on wood: 12.6:1
+const GOLD = '#ffd34d';           // highlight on wood: 10.7:1
+const SKY = '#8fd3ff';            // second highlight on wood: 9.6:1
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let WORDS = [];
+let WORD_SET = new Set();
+const searchCache = new Map();
+
+let game = null;
+let hoverKey = null;        // candidate cell under the mouse
+let focusKey = null;        // candidate cell focused from the panel
+let candidateRects = [];    // hit boxes for clickable cells
+let woodLayer = null;
+let lastDescription = '';
+const ui = {};
+
+// ---------------------------------------------------------------------------
+// p5 lifecycle
+// ---------------------------------------------------------------------------
+async function setup() {
+  const [w, h] = canvasSize();
+  const cnv = createCanvas(w, h);
+  cnv.parent('canvas-holder');
+  pixelDensity(min(2, displayDensity()));
+  textFont('Courier New');
+  buildWoodLayer();
+  grabUI();
+  wireUI();
+
+  setHeading('Loading…');
+  setStatus('Loading the word list…');
+  try {
+    const data = await loadJSON(WORD_LIST_URL);
+    buildDictionary(data);
+  } catch (err) {
+    console.error(err);
+    setHeading('Word list missing');
+    setStatus(`Could not load ${WORD_LIST_URL}. Run the game from a local web server (for example VS Code Live Server), not by opening the file directly.`);
+    return;
+  }
+  newGame();
 }
 
 function draw() {
-  background(220);
+  image(woodLayer, 0, 0, width, height);
+  if (!game) return;
+
+  const layout = boardLayout();
+  drawSidebar(layout);
+  drawBoard(layout);
+
+  const overCandidate = candidateAt(mouseX, mouseY);
+  hoverKey = overCandidate;
+  cursor(overCandidate ? HAND : ARROW);
+}
+
+function windowResized() {
+  const [w, h] = canvasSize();
+  if (w !== width || h !== height) {
+    resizeCanvas(w, h);
+    buildWoodLayer();
+  }
+}
+
+function mousePressed() {
+  if (!game || game.phase !== 'place') return;
+  const k = candidateAt(mouseX, mouseY);
+  if (k) {
+    const { r, c } = parseKey(k);
+    placeAt(r, c);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dictionary + word checks
+// ---------------------------------------------------------------------------
+function buildDictionary(data) {
+  const groups = data.words || {};
+  WORDS = [];
+  for (const len of Object.keys(groups)) {
+    for (const w of groups[len]) WORDS.push(String(w).toUpperCase());
+  }
+  WORD_SET = new Set(WORDS);
+}
+
+// True if the letters of seq appear in word in order (not necessarily adjacent)
+function hasInOrder(word, seq) {
+  let i = 0;
+  for (const ch of word) {
+    if (ch === seq[i]) i++;
+    if (i === seq.length) return true;
+  }
+  return seq.length === 0;
+}
+
+function meetsRestriction(word) {
+  const r = game.restriction.letter;
+  return game.mode === MUST ? word.includes(r) : !word.includes(r);
+}
+
+function checkWord(raw, line) {
+  const word = raw.trim().toUpperCase();
+  const seqText = spaced(line.seq);
+  const r = game.restriction.letter;
+  if (!word) return { ok: false, word, msg: 'Type a word.' };
+  if (!/^[A-Z]+$/.test(word)) return { ok: false, word, msg: 'Use letters only, with no spaces or punctuation.' };
+  if (word.length < 2) return { ok: false, word, msg: 'Words need at least 2 letters.' };
+  if (word.length > 8) return { ok: false, word, msg: 'The word list only goes up to 8 letters. Try a shorter word.' };
+  if (!hasInOrder(word, line.seq)) {
+    return { ok: false, word, msg: line.seq.length === 1
+      ? `${word} doesn't contain ${line.seq}.`
+      : `${word} doesn't contain ${seqText} in that order.` };
+  }
+  if (!meetsRestriction(word)) {
+    return { ok: false, word, msg: game.mode === MUST ? `${word} must use ${r}.` : `${word} can't use ${r}.` };
+  }
+  if (!WORD_SET.has(word)) return { ok: false, word, msg: `${word} isn't in the word list.` };
+  return { ok: true, word, msg: '' };
+}
+
+function findWords(seq) {
+  const cacheKey = `${seq}|${game.mode}|${game.restriction.letter}`;
+  if (!searchCache.has(cacheKey)) {
+    searchCache.set(cacheKey, WORDS.filter(w => hasInOrder(w, seq) && meetsRestriction(w)));
+  }
+  return searchCache.get(cacheKey);
+}
+
+// A few short example words for hints and the end-of-game screen
+function exampleWords(seq, n) {
+  const pool = findWords(seq).slice().sort((a, b) => a.length - b.length).slice(0, 60);
+  return shuffle(pool).slice(0, n);
+}
+
+// ---------------------------------------------------------------------------
+// Game flow
+// ---------------------------------------------------------------------------
+function newGame() {
+  const deck = shuffle(CARDS.slice());
+  game = {
+    deck,
+    restriction: deck.pop(),
+    mode: null,
+    placed: new Map(),   // "r,c" -> card
+    current: null,       // card in hand
+    pending: null,       // {r,c} of the card waiting for words
+    lines: [],           // rows/columns that need words
+    hintLevel: [],
+    log: [],
+    removed: null,       // card removed when stuck
+    end: null,
+    phase: 'mode',
+  };
+  searchCache.clear();
+  renderUI();
+  setStatus(`Your restriction card is ${cardName(game.restriction)}. Choose how it limits your words.`);
+}
+
+function chooseMode(mode) {
+  game.mode = mode;
+  searchCache.clear();
+  const r = game.restriction.letter;
+  const rule = mode === MUST ? `Every word must use ${r}.` : `No word can use ${r}.`;
+  drawNext(rule + ' ');
+}
+
+function drawNext(prefix = '') {
+  if (game.deck.length === 0) {
+    endGame('complete', prefix);
+    return;
+  }
+  game.current = game.deck.pop();
+  if (game.placed.size === 0) {
+    placeAt(0, 0, `${prefix}The first card is ${cardName(game.current)}. It goes in the top-left corner. Give a word that uses ${game.current.letter}.`);
+    return;
+  }
+  game.phase = 'place';
+  renderUI();
+  setStatus(`${prefix}You drew ${cardName(game.current)}. Choose where to place it: directly below or to the right of a placed card.`);
+  const first = ui.spotList.querySelector('button');
+  if (first) first.focus();
+}
+
+function placeAt(r, c, message) {
+  const card = game.current;
+  game.placed.set(cellKey(r, c), card);
+  game.pending = { r, c };
+  game.lines = linesThrough(r, c);
+  game.hintLevel = game.lines.map(() => 0);
+  game.phase = 'word';
+  focusKey = null;
+  renderUI();
+  const n = game.lines.length;
+  setStatus(message || `Placed ${card.letter} at ${spotName(r, c)}. Now give ${n === 1 ? 'a word' : `${n} words, one for the row and one for the column`}.`);
+  const firstInput = ui.wordFields.querySelector('input');
+  if (firstInput) firstInput.focus();
+}
+
+function changeSpot() {
+  if (!game.pending || game.placed.size <= 1) return;
+  game.placed.delete(cellKey(game.pending.r, game.pending.c));
+  game.pending = null;
+  game.lines = [];
+  game.phase = 'place';
+  renderUI();
+  setStatus(`${cardName(game.current)} is back in your hand. Choose another spot.`);
+  const first = ui.spotList.querySelector('button');
+  if (first) first.focus();
+}
+
+function giveUp() {
+  if (game.phase !== 'word') return;
+  const examples = game.lines.map(line => ({ line, words: exampleWords(line.seq, 3) }));
+  game.placed.delete(cellKey(game.pending.r, game.pending.c));
+  game.removed = game.current;
+  game.current = null;
+  game.pending = null;
+  game.lines = [];
+  endGame('stuck', '', examples);
+}
+
+function submitWords(event) {
+  event.preventDefault();
+  if (game.phase !== 'word') return;
+
+  let firstBad = null;
+  const accepted = [];
+  game.lines.forEach((line, i) => {
+    const input = document.getElementById(`word-${i}`);
+    const err = document.getElementById(`word-${i}-err`);
+    const res = checkWord(input.value, line);
+    input.setAttribute('aria-invalid', res.ok ? 'false' : 'true');
+    err.textContent = res.msg;
+    if (!res.ok && !firstBad) firstBad = input;
+    accepted.push(res.word);
+  });
+
+  if (firstBad) {
+    setStatus('Not quite. Check the message under the highlighted word.');
+    firstBad.focus();
+    return;
+  }
+
+  game.lines.forEach((line, i) => game.log.push({ label: lineLabel(line), word: accepted[i] }));
+  const msg = `Accepted ${accepted.join(' and ')}. `;
+  game.current = null;
+  game.pending = null;
+  game.lines = [];
+  drawNext(msg);
+}
+
+function giveHint() {
+  if (game.phase !== 'word') return;
+  game.lines.forEach((line, i) => {
+    const hintEl = document.getElementById(`word-${i}-hint`);
+    const all = findWords(line.seq);
+    game.hintLevel[i]++;
+    if (all.length === 0) {
+      hintEl.textContent = 'No word in the list fits this one. You may need to say "I can\'t make a word" or choose a different spot.';
+    } else if (game.hintLevel[i] === 1) {
+      hintEl.textContent = `${all.length.toLocaleString()} word${all.length === 1 ? '' : 's'} in the list would work. Press Hint again for an example.`;
+    } else {
+      hintEl.textContent = `Try: ${exampleWords(line.seq, 1)[0]}`;
+    }
+  });
+  setStatus('Hint shown under each word box.');
+}
+
+function endGame(reason, prefix = '', examples = []) {
+  const row = longestRun(0, 1);
+  const col = longestRun(1, 0);
+  const product = row.length * col.length;
+  const v = game.restriction.value;
+  const adjust = game.mode === MUST ? -v : v;
+  game.end = { reason, row, col, product, adjust, final: product + adjust, examples };
+  game.phase = 'over';
+  game.current = null;
+  renderUI();
+  setStatus(`${prefix}Game over. Final score: ${game.end.final}.`);
+  ui.heading.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Board logic
+// ---------------------------------------------------------------------------
+function cellKey(r, c) { return `${r},${c}`; }
+function parseKey(k) { const [r, c] = k.split(',').map(Number); return { r, c }; }
+
+// Empty cells directly below or right of a placed card
+function getCandidates() {
+  const out = new Map();
+  for (const k of game.placed.keys()) {
+    const { r, c } = parseKey(k);
+    for (const [nr, nc] of [[r + 1, c], [r, c + 1]]) {
+      const nk = cellKey(nr, nc);
+      if (!game.placed.has(nk)) out.set(nk, { r: nr, c: nc, key: nk });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.r - b.r || a.c - b.c);
+}
+
+// Continuous run of cards through (r,c) in direction (dr,dc)
+function runThrough(r, c, dr, dc) {
+  let sr = r, sc = c;
+  while (game.placed.has(cellKey(sr - dr, sc - dc))) { sr -= dr; sc -= dc; }
+  const cells = [];
+  while (game.placed.has(cellKey(sr, sc))) {
+    cells.push({ r: sr, c: sc, card: game.placed.get(cellKey(sr, sc)) });
+    sr += dr; sc += dc;
+  }
+  return cells;
+}
+
+function linesThrough(r, c) {
+  const lines = [];
+  const row = runThrough(r, c, 0, 1);
+  const col = runThrough(r, c, 1, 0);
+  if (row.length > 1) lines.push({ dir: 'row', cells: row, seq: row.map(x => x.card.letter).join('') });
+  if (col.length > 1) lines.push({ dir: 'column', cells: col, seq: col.map(x => x.card.letter).join('') });
+  if (lines.length === 0) {
+    const card = game.placed.get(cellKey(r, c));
+    lines.push({ dir: 'single', cells: [{ r, c, card }], seq: card.letter });
+  }
+  return lines;
+}
+
+// Longest unbroken row (dr=0,dc=1) or column (dr=1,dc=0)
+function longestRun(dr, dc) {
+  let best = [];
+  for (const k of game.placed.keys()) {
+    const { r, c } = parseKey(k);
+    if (game.placed.has(cellKey(r - dr, c - dc))) continue; // not the start of a run
+    const run = runThrough(r, c, dr, dc);
+    if (run.length > best.length) best = run;
+  }
+  return best;
+}
+
+function gridExtent() {
+  let maxR = -1, maxC = -1;
+  for (const k of game.placed.keys()) {
+    const { r, c } = parseKey(k);
+    maxR = max(maxR, r); maxC = max(maxC, c);
+  }
+  return { maxR, maxC };
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+function canvasSize() {
+  const holder = document.getElementById('canvas-holder');
+  const w = floor(constrain(holder ? holder.clientWidth : 800, 320, 1000));
+  const h = floor(constrain(w * 0.78, 360, max(420, windowHeight - 140)));
+  return [w, h];
+}
+
+function buildWoodLayer() {
+  woodLayer = createGraphics(width, height);
+  woodLayer.pixelDensity(1);
+  woodLayer.background(WOOD);
+  woodLayer.noFill();
+  noiseSeed(7);
+  for (let y = 0; y < height; y += 3) {
+    const n = noise(y * 0.02);
+    woodLayer.stroke(255, 255, 255, 6 + n * 10);
+    woodLayer.strokeWeight(1);
+    woodLayer.beginShape();
+    for (let x = 0; x <= width; x += 40) {
+      woodLayer.vertex(x, y + (noise(x * 0.004, y * 0.03) - 0.5) * 8);
+    }
+    woodLayer.endShape();
+  }
+}
+
+function sideWidth() { return constrain(width * 0.2, 110, 180); }
+
+function boardLayout() {
+  const side = sideWidth();
+  const pad = max(12, width * 0.02);
+  const bx = side + pad;
+  const by = pad;
+  const bw = width - bx - pad;
+  const bh = height - 2 * pad;
+  const cands = game.phase === 'place' ? getCandidates() : [];
+  const ext = gridExtent();
+  let maxR = max(2, ext.maxR), maxC = max(2, ext.maxC);
+  for (const p of cands) { maxR = max(maxR, p.r); maxC = max(maxC, p.c); }
+  const cellW = min(bw / (maxC + 1), bh / ((maxR + 1) * CARD_RATIO), 130);
+  return { side, pad, bx, by, cellW, cellH: cellW * CARD_RATIO, cands };
+}
+
+function cellRect(L, r, c) {
+  const gap = L.cellW * 0.07;
+  return {
+    x: L.bx + c * L.cellW + gap / 2,
+    y: L.by + r * L.cellH + gap / 2,
+    w: L.cellW - gap,
+    h: L.cellH - gap,
+  };
+}
+
+function drawSidebar(L) {
+  const s = L.side;
+  const cw = s * 0.62;
+  const ch = cw * CARD_RATIO;
+  const cx = (s - cw) / 2 + 6;
+  let y = L.pad;
+
+  // Sidebar divider
+  stroke(255, 255, 255, 40);
+  strokeWeight(1);
+  line(s + 2, L.pad, s + 2, height - L.pad);
+
+  // Restriction
+  sideLabel('RESTRICTION', s / 2 + 6, y);
+  y += 18;
+  drawCard(game.restriction, cx, y, cw);
+  y += ch + 6;
+  noStroke();
+  fill(game.mode ? GOLD : LABEL_INK);
+  textAlign(CENTER, TOP);
+  textStyle(BOLD);
+  textSize(constrain(s * 0.085, 10, 14));
+  const r = game.restriction.letter;
+  const modeText = game.mode === MUST ? `MUST USE ${r}` : game.mode === CANNOT ? `CANNOT USE ${r}` : 'choose a rule';
+  text(modeText, s / 2 + 6, y);
+  y += 30;
+
+  // Drawn / removed card
+  if (game.phase === 'over' && game.removed) {
+    sideLabel('REMOVED', s / 2 + 6, y);
+    y += 18;
+    drawCard(game.removed, cx, y, cw, { faded: true });
+  } else {
+    sideLabel('IN HAND', s / 2 + 6, y);
+    y += 18;
+    if (game.current && game.phase === 'place') drawCard(game.current, cx, y, cw);
+    else drawEmptySlot(cx, y, cw, ch);
+  }
+  y += ch + 22;
+
+  // Deck
+  if (y + 18 + ch * 0.5 < height) {
+    sideLabel(`DECK · ${game.deck.length} LEFT`, s / 2 + 6, y);
+    y += 18;
+    const n = game.deck.length;
+    for (let i = 0; i < min(n, 6); i++) drawCardBack(cx + i * 2, y + i * 2, cw * 0.9);
+  }
+}
+
+function sideLabel(t, x, y) {
+  noStroke();
+  fill(LABEL_INK);
+  textAlign(CENTER, TOP);
+  textStyle(BOLD);
+  textSize(constrain(width * 0.013, 10, 13));
+  text(t, x, y);
+}
+
+function drawBoard(L) {
+  candidateRects = [];
+
+  // Placed cards
+  for (const [k, card] of game.placed) {
+    const { r, c } = parseKey(k);
+    const R = cellRect(L, r, c);
+    drawCard(card, R.x, R.y, R.w);
+  }
+
+  // Lines needing words
+  if (game.phase === 'word') {
+    for (const line of game.lines) outlineRun(L, line.cells, GOLD, 4);
+    if (game.pending) {
+      const R = cellRect(L, game.pending.r, game.pending.c);
+      noFill();
+      stroke(GOLD);
+      strokeWeight(3);
+      drawingContext.setLineDash([6, 4]);
+      rect(R.x - 7, R.y - 7, R.w + 14, R.h + 14, 12);
+      drawingContext.setLineDash([]);
+    }
+  }
+
+  // Final scoring runs
+  if (game.phase === 'over' && game.end) {
+    if (game.end.row.length) outlineRun(L, game.end.row, GOLD, 4);
+    if (game.end.col.length) outlineRun(L, game.end.col, SKY, 4, 8);
+  }
+
+  // Candidate spots
+  for (const cand of L.cands) {
+    const R = cellRect(L, cand.r, cand.c);
+    candidateRects.push({ key: cand.key, ...R });
+    const active = cand.key === hoverKey || cand.key === focusKey;
+    drawCandidate(R, active);
+  }
+}
+
+function outlineRun(L, cells, col, weight, inset = 0) {
+  if (!cells.length) return;
+  const a = cellRect(L, cells[0].r, cells[0].c);
+  const b = cellRect(L, cells[cells.length - 1].r, cells[cells.length - 1].c);
+  const m = 4 - inset;
+  noFill();
+  stroke(col);
+  strokeWeight(weight);
+  rect(a.x - m, a.y - m, b.x + b.w - a.x + 2 * m, b.y + b.h - a.y + 2 * m, 10);
+}
+
+function drawCandidate(R, active) {
+  push();
+  drawingContext.setLineDash([7, 6]);
+  strokeWeight(active ? 4 : 2);
+  stroke(active ? GOLD : LABEL_INK);
+  fill(active ? 'rgba(255,211,77,0.18)' : 'rgba(255,255,255,0.06)');
+  rect(R.x, R.y, R.w, R.h, 8);
+  drawingContext.setLineDash([]);
+  pop();
+  if (active && game.current) {
+    drawCard(game.current, R.x, R.y, R.w, { faded: true });
+  } else {
+    noStroke();
+    fill(LABEL_INK);
+    textAlign(CENTER, CENTER);
+    textStyle(BOLD);
+    textSize(R.w * 0.4);
+    text('+', R.x + R.w / 2, R.y + R.h / 2);
+  }
+}
+
+// One letter card. x,y = top-left, w = width.
+function drawCard(card, x, y, w, opts = {}) {
+  const h = w * CARD_RATIO;
+  const ctx = drawingContext;
+  push();
+  if (opts.faded) ctx.globalAlpha = 0.55;
+
+  // Shadow + face
+  noStroke();
+  fill(0, 0, 0, 70);
+  rect(x + 2, y + 3, w, h, w * 0.06);
+  fill(CARD_FACE);
+  stroke(CARD_EDGE);
+  strokeWeight(1);
+  rect(x, y, w, h, w * 0.06);
+
+  // Typewriter-key disc
+  const cx = x + w / 2;
+  const cy = y + h * 0.42;
+  const rOuter = w * 0.37;
+  const rInner = rOuter * 0.78;
+
+  let g = ctx.createRadialGradient(cx - rOuter * 0.3, cy - rOuter * 0.35, rOuter * 0.1, cx, cy, rOuter);
+  g.addColorStop(0, '#7a7a7a');
+  g.addColorStop(1, '#2f2f2f');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, rOuter, 0, TWO_PI); ctx.fill();
+
+  ctx.strokeStyle = '#1e1e1e';
+  ctx.lineWidth = max(1, w * 0.012);
+  ctx.beginPath(); ctx.arc(cx, cy, rInner + ctx.lineWidth / 2, 0, TWO_PI); ctx.stroke();
+
+  g = ctx.createRadialGradient(cx - rInner * 0.25, cy - rInner * 0.3, rInner * 0.05, cx, cy, rInner);
+  g.addColorStop(0, mixHex(card.color, '#ffffff', 0.14));
+  g.addColorStop(1, card.color);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TWO_PI); ctx.fill();
+
+  // Letter
+  noStroke();
+  fill('#141414');
+  textFont('Courier New');
+  textStyle(BOLD);
+  textAlign(CENTER, CENTER);
+  textSize(rInner * 1.35);
+  text(card.letter, cx, cy + rInner * 0.06);
+
+  // Value word
+  fill('#3a3a3a');
+  textStyle(NORMAL);
+  textSize(max(9, w * 0.11));
+  text(`(${card.word})`, cx, y + h * 0.86);
+  ctx.globalAlpha = 1;
+  pop();
+}
+
+function drawCardBack(x, y, w) {
+  const h = w * CARD_RATIO * 0.5; // show the top edge of the stack only
+  fill('#24201b');
+  stroke(CARD_EDGE);
+  strokeWeight(1);
+  rect(x, y, w, h, w * 0.06);
+  noStroke();
+  fill(LABEL_INK);
+  textAlign(CENTER, CENTER);
+  textStyle(BOLD);
+  textSize(w * 0.15);
+  text('(worder)', x + w / 2, y + h / 2);
+}
+
+function drawEmptySlot(x, y, w, h) {
+  push();
+  noFill();
+  stroke(255, 255, 255, 70);
+  strokeWeight(1.5);
+  drawingContext.setLineDash([5, 5]);
+  rect(x, y, w, h, w * 0.06);
+  pop();
+}
+
+function candidateAt(mx, my) {
+  for (const R of candidateRects) {
+    if (mx >= R.x && mx <= R.x + R.w && my >= R.y && my <= R.y + R.h) return R.key;
+  }
+  return null;
+}
+
+function mixHex(a, b, t) {
+  const pa = hexToRgb(a), pb = hexToRgb(b);
+  const m = pa.map((v, i) => round(v + (pb[i] - v) * t));
+  return `rgb(${m[0]}, ${m[1]}, ${m[2]})`;
+}
+function hexToRgb(h) {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// ---------------------------------------------------------------------------
+// Text helpers
+// ---------------------------------------------------------------------------
+function cardName(card) { return `${card.letter} (${card.word})`; }
+function spaced(seq) { return seq.split('').join(', '); }
+function spotName(r, c) { return `row ${r + 1}, column ${c + 1}`; }
+
+function lineLabel(line) {
+  if (line.dir === 'single') return `${line.seq}`;
+  return `${line.dir === 'row' ? 'Row' : 'Column'} ${line.seq.split('').join('-')}`;
+}
+
+function spotDescription(cand) {
+  const above = game.placed.get(cellKey(cand.r - 1, cand.c));
+  const left = game.placed.get(cellKey(cand.r, cand.c - 1));
+  const right = game.placed.get(cellKey(cand.r, cand.c + 1));
+  const below = game.placed.get(cellKey(cand.r + 1, cand.c));
+  const parts = [];
+  if (above) parts.push(`below ${above.letter}`);
+  if (left) parts.push(`right of ${left.letter}`);
+  if (right) parts.push(`left of ${right.letter}`);
+  if (below) parts.push(`above ${below.letter}`);
+  const where = parts.join(' and ');
+  return `${where.charAt(0).toUpperCase()}${where.slice(1)} (${spotName(cand.r, cand.c)})`;
+}
+
+// ---------------------------------------------------------------------------
+// DOM / accessibility
+// ---------------------------------------------------------------------------
+function grabUI() {
+  const $ = id => document.getElementById(id);
+  Object.assign(ui, {
+    heading: $('panel-heading'),
+    status: $('status'),
+    mode: $('mode-controls'),
+    modeIntro: $('mode-intro'),
+    modeMust: $('mode-must'),
+    modeCannot: $('mode-cannot'),
+    reshuffle: $('reshuffle'),
+    place: $('place-controls'),
+    placeIntro: $('place-intro'),
+    spotList: $('spot-list'),
+    form: $('word-form'),
+    wordFields: $('word-fields'),
+    hint: $('hint-btn'),
+    changeSpot: $('change-spot'),
+    giveUp: $('give-up'),
+    over: $('over-controls'),
+    endReason: $('end-reason'),
+    scoreList: $('score-list'),
+    endExamples: $('end-examples'),
+    playAgain: $('play-again'),
+    log: $('word-log'),
+    logEmpty: $('word-log-empty'),
+    boardTable: $('board-table'),
+  });
+}
+
+function wireUI() {
+  ui.modeMust.addEventListener('click', () => chooseMode(MUST));
+  ui.modeCannot.addEventListener('click', () => chooseMode(CANNOT));
+  ui.reshuffle.addEventListener('click', newGame);
+  ui.form.addEventListener('submit', submitWords);
+  ui.hint.addEventListener('click', giveHint);
+  ui.changeSpot.addEventListener('click', changeSpot);
+  ui.giveUp.addEventListener('click', giveUp);
+  ui.playAgain.addEventListener('click', () => { newGame(); ui.modeMust.focus(); });
+}
+
+function setStatus(msg) { ui.status.textContent = msg; }
+function setHeading(msg) { ui.heading.textContent = msg; }
+
+function renderUI() {
+  const p = game.phase;
+  ui.mode.hidden = p !== 'mode';
+  ui.place.hidden = p !== 'place';
+  ui.form.hidden = p !== 'word';
+  ui.over.hidden = p !== 'over';
+
+  const r = game.restriction;
+  if (p === 'mode') {
+    setHeading('Choose your restriction');
+    ui.modeIntro.textContent = `Your restriction card is ${cardName(r)}. It applies to every word you make this game.`;
+    ui.modeMust.innerHTML = `Must use ${r.letter}<span class="sub">Subtract ${r.value} at the end</span>`;
+    ui.modeCannot.innerHTML = `Cannot use ${r.letter}<span class="sub">Add ${r.value} at the end</span>`;
+  }
+
+  if (p === 'place') {
+    setHeading(`Place the ${game.current.letter} card`);
+    ui.placeIntro.textContent = `Pick a spot for ${cardName(game.current)}, or click a dashed space on the board.`;
+    ui.spotList.innerHTML = '';
+    for (const cand of getCandidates()) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn secondary';
+      b.textContent = spotDescription(cand);
+      b.addEventListener('click', () => placeAt(cand.r, cand.c));
+      b.addEventListener('focus', () => { focusKey = cand.key; });
+      b.addEventListener('blur', () => { if (focusKey === cand.key) focusKey = null; });
+      b.addEventListener('mouseenter', () => { focusKey = cand.key; });
+      b.addEventListener('mouseleave', () => { if (document.activeElement !== b) focusKey = null; });
+      li.appendChild(b);
+      ui.spotList.appendChild(li);
+    }
+  }
+
+  if (p === 'word') {
+    setHeading(game.lines.length === 1 ? 'Make a word' : 'Make two words');
+    ui.wordFields.innerHTML = '';
+    const ruleText = game.mode === MUST ? `must use ${r.letter}` : `can't use ${r.letter}`;
+    game.lines.forEach((line, i) => {
+      const id = `word-${i}`;
+      const label = line.dir === 'single' ? 'Word using' : line.dir === 'row' ? 'Row, left to right:' : 'Column, top to bottom:';
+      const help = line.seq.length === 1
+        ? `Contains ${line.seq} and ${ruleText}.`
+        : `Contains ${spaced(line.seq)} in that order and ${ruleText}.`;
+      const wrap = document.createElement('div');
+      wrap.className = 'word-field';
+      wrap.innerHTML = `
+        <label for="${id}">${label} <span class="seq">${line.seq.split('').join(' ')}</span></label>
+        <p class="help" id="${id}-help">${help}</p>
+        <input id="${id}" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+               maxlength="12" aria-invalid="false" aria-describedby="${id}-help ${id}-err ${id}-hint">
+        <p class="field-error" id="${id}-err" aria-live="polite"></p>
+        <p class="field-hint" id="${id}-hint" aria-live="polite"></p>`;
+      ui.wordFields.appendChild(wrap);
+    });
+    ui.changeSpot.hidden = game.placed.size <= 1;
+  }
+
+  if (p === 'over') {
+    const e = game.end;
+    setHeading('Game over');
+    ui.endReason.textContent = e.reason === 'complete'
+      ? 'You placed all 8 cards!'
+      : `You couldn't make a word with ${cardName(game.removed)}, so it was removed from the board.`;
+    const rowTxt = e.row.length ? ` (${e.row.map(x => x.card.letter).join(' ')})` : '';
+    const colTxt = e.col.length ? ` (${e.col.map(x => x.card.letter).join(' ')})` : '';
+    const sign = e.adjust >= 0 ? '+' : '−';
+    ui.scoreList.innerHTML = `
+      <dt>Longest row<span class="visually-hidden">, outlined in gold</span></dt><dd>${e.row.length}${rowTxt}</dd>
+      <dt>Longest column<span class="visually-hidden">, outlined in light blue</span></dt><dd>${e.col.length}${colTxt}</dd>
+      <dt>Row × column</dt><dd>${e.row.length} × ${e.col.length} = ${e.product}</dd>
+      <dt>${game.mode === MUST ? 'Must use' : 'Cannot use'} ${r.letter} (${r.word})</dt><dd>${sign}${abs(e.adjust)}</dd>
+      <dt class="final">Final score</dt><dd class="final"><strong>${e.final}</strong></dd>`;
+    if (e.reason === 'stuck' && e.examples.length) {
+      const bits = e.examples.map(({ line, words }) => words.length
+        ? `${lineLabel(line)}: ${words.join(', ')}`
+        : `${lineLabel(line)}: no word in the list fits`);
+      ui.endExamples.textContent = `Words that would have worked — ${bits.join('; ')}.`;
+    } else {
+      ui.endExamples.textContent = '';
+    }
+  }
+
+  renderLog();
+  renderBoardTable();
+  updateDescription();
+}
+
+function renderLog() {
+  ui.log.innerHTML = '';
+  for (const entry of game.log) {
+    const li = document.createElement('li');
+    li.innerHTML = `${entry.label}: <span class="w">${entry.word}</span>`;
+    ui.log.appendChild(li);
+  }
+  ui.logEmpty.hidden = game.log.length > 0;
+}
+
+function renderBoardTable() {
+  const { maxR, maxC } = gridExtent();
+  if (maxR < 0) {
+    ui.boardTable.innerHTML = '<p>No cards on the board yet.</p>';
+    return;
+  }
+  let html = '<table class="board"><caption class="visually-hidden">Placed cards. Row 1 is the top, column 1 is the left.</caption><thead><tr><td></td>';
+  for (let c = 0; c <= maxC; c++) html += `<th scope="col">Column ${c + 1}</th>`;
+  html += '</tr></thead><tbody>';
+  for (let r = 0; r <= maxR; r++) {
+    html += `<tr><th scope="row">Row ${r + 1}</th>`;
+    for (let c = 0; c <= maxC; c++) {
+      const card = game.placed.get(cellKey(r, c));
+      html += card ? `<td>${cardName(card)}</td>` : '<td><span aria-hidden="true">·</span><span class="visually-hidden">empty</span></td>';
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  ui.boardTable.innerHTML = html;
+}
+
+function updateDescription() {
+  const r = game.restriction;
+  const rule = game.mode === MUST ? `must use ${r.letter}` : game.mode === CANNOT ? `cannot use ${r.letter}` : 'rule not chosen yet';
+  const { maxR, maxC } = gridExtent();
+  const rows = [];
+  for (let y = 0; y <= maxR; y++) {
+    const cells = [];
+    for (let x = 0; x <= maxC; x++) {
+      const card = game.placed.get(cellKey(y, x));
+      cells.push(card ? card.letter : 'empty');
+    }
+    rows.push(`Row ${y + 1}: ${cells.join(', ')}.`);
+  }
+  const hand = game.current && game.phase === 'place' ? ` In hand: ${cardName(game.current)}.` : '';
+  const desc = `Worder table. Restriction card ${cardName(r)}, ${rule}. ${game.deck.length} cards left in the deck.${hand} ` +
+    (rows.length ? rows.join(' ') : 'No cards placed yet.');
+  if (desc !== lastDescription) {
+    describe(desc);
+    lastDescription = desc;
+  }
 }
