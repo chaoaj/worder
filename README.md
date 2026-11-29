@@ -4,7 +4,7 @@ A p5.js 2.4 digital version of **Worder** by Jason Tagmire (art by George Tagmir
 
 Place letter cards below or to the right of cards on the table, then name words that contain each connected row (left to right) and column (top to bottom) in order, while following your restriction card (must use / cannot use). Score = longest row × longest column, minus (must use) or plus (cannot use) the restriction card's value.
 
-- Words are checked against the public-domain ENABLE word list (`data/enable-words.json`, 2–8 letter words).
+- Words are checked against the public-domain ENABLE word list (`data/enable-words.json`, 2–16 letter words).
 - Fully playable by keyboard and screen reader: every board action is also an HTML button, the board is described with `describe()` and available as a table, and status updates are announced in a live region.
 - Run from a local web server (e.g. VS Code Live Server); `loadJSON` will not work from `file://`.
 

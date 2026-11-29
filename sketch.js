@@ -26,6 +26,7 @@ const MUST = 'must';
 const CANNOT = 'cannot';
 const WORD_LIST_URL = 'data/enable-words.json';
 const CARD_RATIO = 1.36;          // card height / width (matches the real cards)
+const MAX_WORD_LENGTH = 16;     // longest words in data/enable-words.json
 const SCORES_KEY = 'worder.scores.v1';
 const NAME_KEY = 'worder.player.v1';
 const MAX_SAVED_GAMES = 200;
@@ -52,6 +53,7 @@ let focusKey = null;        // candidate cell focused from the panel
 let candidateRects = [];    // hit boxes for clickable cells
 let woodLayer = null;
 let lastDescription = '';
+let lastPointerType = 'mouse';   // 'touch' / 'pen' / 'mouse'
 const ui = {};
 
 // Saved scores (localStorage when available, memory otherwise)
@@ -64,12 +66,14 @@ let clearArmed = false;
 // p5 lifecycle
 // ---------------------------------------------------------------------------
 async function setup() {
+  updateHeaderHeight();
   const [w, h] = canvasSize();
   const cnv = createCanvas(w, h);
   cnv.parent('canvas-holder');
   pixelDensity(min(2, displayDensity()));
   textFont('Courier New');
   buildWoodLayer();
+  watchCanvasHolder();
   grabUI();
   wireUI();
   savedGames = loadSavedGames();
@@ -98,17 +102,46 @@ function draw() {
   drawSidebar(layout);
   drawBoard(layout);
 
-  const overCandidate = candidateAt(mouseX, mouseY);
+  // Hover preview only for a real mouse; touch has no hover
+  const overCandidate = lastPointerType === 'mouse' ? candidateAt(mouseX, mouseY) : null;
   hoverKey = overCandidate;
   cursor(overCandidate ? HAND : ARROW);
 }
 
 function windowResized() {
+  fitCanvas();
+}
+
+// Keep the canvas exactly the size of its holder (rotation, panel changes,
+// on-screen keyboard, opening the board table...)
+let fitQueued = false;
+function watchCanvasHolder() {
+  const track = e => { lastPointerType = e.pointerType || 'mouse'; };
+  window.addEventListener('pointerdown', track, { passive: true });
+  window.addEventListener('pointermove', track, { passive: true });
+  const holder = document.getElementById('canvas-holder');
+  if (window.ResizeObserver) new ResizeObserver(queueFit).observe(holder);
+  window.addEventListener('orientationchange', () => setTimeout(queueFit, 250));
+}
+function queueFit() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => { fitQueued = false; fitCanvas(); });
+}
+function fitCanvas() {
+  updateHeaderHeight();
   const [w, h] = canvasSize();
   if (w !== width || h !== height) {
     resizeCanvas(w, h);
     buildWoodLayer();
   }
+}
+function updateHeaderHeight() {
+  const header = document.querySelector('.site-header');
+  const tip = document.querySelector('.rotate-tip');
+  let h = header ? header.offsetHeight : 56;
+  if (tip && tip.offsetParent !== null) h += tip.offsetHeight + 4;
+  document.documentElement.style.setProperty('--header-h', `${h}px`);
 }
 
 function mousePressed() {
@@ -154,7 +187,7 @@ function checkWord(raw, line) {
   if (!word) return { ok: false, word, msg: 'Type a word.' };
   if (!/^[A-Z]+$/.test(word)) return { ok: false, word, msg: 'Use letters only, with no spaces or punctuation.' };
   if (word.length < 2) return { ok: false, word, msg: 'Words need at least 2 letters.' };
-  if (word.length > 8) return { ok: false, word, msg: 'The word list only goes up to 8 letters. Try a shorter word.' };
+  if (word.length > MAX_WORD_LENGTH) return { ok: false, word, msg: `The word list only goes up to ${MAX_WORD_LENGTH} letters. Try a shorter word.` };
   if (!hasInOrder(word, line.seq)) {
     return { ok: false, word, msg: line.seq.length === 1
       ? `${word} doesn't contain ${line.seq}.`
@@ -203,7 +236,7 @@ function newGame() {
   searchCache.clear();
   ui.playerName.value = playerName;
   renderUI();
-  setStatus(`Your restriction card is ${cardName(game.restriction)}. Enter your name and choose how it limits your words.`);
+  setStatus('New game. Enter your name, then pick a rule for the restriction card.');
 }
 
 function chooseMode(mode) {
@@ -228,7 +261,7 @@ function drawNext(prefix = '') {
   }
   game.phase = 'place';
   renderUI();
-  setStatus(`${prefix}You drew ${cardName(game.current)}. Choose where to place it: directly below or to the right of a placed card.`);
+  setStatus(`${prefix}You drew ${cardName(game.current)}.`);
   const first = ui.spotList.querySelector('button');
   if (first) first.focus();
 }
@@ -294,7 +327,7 @@ function submitWords(event) {
   }
 
   game.lines.forEach((line, i) => game.log.push({ label: lineLabel(line), word: accepted[i] }));
-  const msg = `Accepted ${accepted.join(' and ')}. Score so far: ${computeScore().final}. `;
+  const msg = `Accepted ${accepted.join(' and ')} (score ${computeScore().final}). `;
   game.current = null;
   game.pending = null;
   game.lines = [];
@@ -408,9 +441,9 @@ function gridExtent() {
 // ---------------------------------------------------------------------------
 function canvasSize() {
   const holder = document.getElementById('canvas-holder');
-  const w = floor(constrain(holder ? holder.clientWidth : 800, 320, 1000));
-  const h = floor(constrain(w * 0.78, 360, max(420, windowHeight - 140)));
-  return [w, h];
+  const w = holder ? holder.clientWidth : 800;
+  const h = holder ? holder.clientHeight : 600;
+  return [max(240, floor(w)), max(200, floor(h))];
 }
 
 function buildWoodLayer() {
@@ -431,11 +464,11 @@ function buildWoodLayer() {
   }
 }
 
-function sideWidth() { return constrain(width * 0.2, 110, 180); }
+function sideWidth() { return constrain(width * 0.18, 88, 170); }
 
 function boardLayout() {
   const side = sideWidth();
-  const pad = max(12, width * 0.02);
+  const pad = constrain(min(width, height) * 0.025, 8, 18);
   const bx = side + pad;
   const by = pad;
   const bw = width - bx - pad;
@@ -444,7 +477,7 @@ function boardLayout() {
   const ext = gridExtent();
   let maxR = max(2, ext.maxR), maxC = max(2, ext.maxC);
   for (const p of cands) { maxR = max(maxR, p.r); maxC = max(maxC, p.c); }
-  const cellW = min(bw / (maxC + 1), bh / ((maxR + 1) * CARD_RATIO), 130);
+  const cellW = min(bw / (maxC + 1), bh / ((maxR + 1) * CARD_RATIO), 170);
   return { side, pad, bx, by, cellW, cellH: cellW * CARD_RATIO, cands };
 }
 
@@ -460,9 +493,16 @@ function cellRect(L, r, c) {
 
 function drawSidebar(L) {
   const s = L.side;
-  const cw = s * 0.62;
+  const mid = s / 2 + 4;
+  const labelH = constrain(s * 0.11, 13, 18);
+  const modeH = constrain(s * 0.14, 16, 24);
+  const scoreH = constrain(height * 0.09, 34, 50);
+  const avail = height - 2 * L.pad;
+  // Size the two cards so restriction + hand + score always fit the height
+  const fixed = labelH * 2 + modeH + scoreH + 18;
+  const cw = max(30, min(s * 0.64, (avail - fixed) / (2 * CARD_RATIO)));
   const ch = cw * CARD_RATIO;
-  const cx = (s - cw) / 2 + 6;
+  const cx = mid - cw / 2;
   let y = L.pad;
 
   // Sidebar divider
@@ -471,52 +511,54 @@ function drawSidebar(L) {
   line(s + 2, L.pad, s + 2, height - L.pad);
 
   // Restriction
-  sideLabel('RESTRICTION', s / 2 + 6, y);
-  y += 18;
+  sideLabel('RESTRICTION', mid, y);
+  y += labelH;
   drawCard(game.restriction, cx, y, cw);
-  y += ch + 6;
+  y += ch + 4;
   noStroke();
   fill(game.mode ? GOLD : LABEL_INK);
   textAlign(CENTER, TOP);
   textStyle(BOLD);
-  textSize(constrain(s * 0.085, 10, 14));
+  textSize(constrain(s * 0.085, 9, 14));
   const r = game.restriction.letter;
   const modeText = game.mode === MUST ? `MUST USE ${r}` : game.mode === CANNOT ? `CANNOT USE ${r}` : 'choose a rule';
-  text(modeText, s / 2 + 6, y);
-  y += 30;
+  text(modeText, mid, y);
+  y += modeH;
 
   // Drawn / removed card
   if (game.phase === 'over' && game.removed) {
-    sideLabel('REMOVED', s / 2 + 6, y);
-    y += 18;
+    sideLabel('REMOVED', mid, y);
+    y += labelH;
     drawCard(game.removed, cx, y, cw, { faded: true });
   } else {
-    sideLabel('IN HAND', s / 2 + 6, y);
-    y += 18;
+    sideLabel('IN HAND', mid, y);
+    y += labelH;
     if (game.current && game.phase === 'place') drawCard(game.current, cx, y, cw);
     else drawEmptySlot(cx, y, cw, ch);
   }
-  y += ch + 22;
-
-  // Deck
-  if (y + 18 + ch * 0.5 < height) {
-    sideLabel(`DECK · ${game.deck.length} LEFT`, s / 2 + 6, y);
-    y += 18;
-    const n = game.deck.length;
-    for (let i = 0; i < min(n, 6); i++) drawCardBack(cx + i * 2, y + i * 2, cw * 0.9);
-  }
+  y += ch + 10;
 
   // Running score
   if (game.mode && game.placed.size > 0) {
     const sc = game.end ? game.end.final : computeScore().final;
-    const sy = height - L.pad - 46;
-    sideLabel(game.phase === 'over' ? 'FINAL SCORE' : 'SCORE', s / 2 + 6, sy);
+    sideLabel(game.phase === 'over' ? 'FINAL' : 'SCORE', mid, y);
     noStroke();
     fill(GOLD);
     textAlign(CENTER, TOP);
     textStyle(BOLD);
-    textSize(constrain(s * 0.2, 18, 30));
-    text(sc, s / 2 + 6, sy + 16);
+    textSize(constrain(scoreH * 0.55, 16, 30));
+    text(sc, mid, y + labelH - 2);
+  }
+  y += scoreH;
+
+  // Deck (only when there is room)
+  const roomLeft = height - L.pad - y;
+  if (roomLeft > labelH + 24) {
+    sideLabel(`DECK · ${game.deck.length}`, mid, y);
+    y += labelH;
+    const bw = cw * 0.9;
+    const bh = min(bw * CARD_RATIO * 0.5, roomLeft - labelH - 12);
+    for (let i = 0; i < min(game.deck.length, 6); i++) drawCardBack(mid - bw / 2 + i * 2, y + i * 2, bw, bh);
   }
 }
 
@@ -525,7 +567,7 @@ function sideLabel(t, x, y) {
   fill(LABEL_INK);
   textAlign(CENTER, TOP);
   textStyle(BOLD);
-  textSize(constrain(width * 0.013, 10, 13));
+  textSize(constrain(sideWidth() * 0.075, 9, 13));
   text(t, x, y);
 }
 
@@ -656,8 +698,8 @@ function drawCard(card, x, y, w, opts = {}) {
   pop();
 }
 
-function drawCardBack(x, y, w) {
-  const h = w * CARD_RATIO * 0.5; // show the top edge of the stack only
+function drawCardBack(x, y, w, h = w * CARD_RATIO * 0.5) {
+  // Only the top part of the stack is shown
   fill('#24201b');
   stroke(CARD_EDGE);
   strokeWeight(1);
@@ -666,7 +708,7 @@ function drawCardBack(x, y, w) {
   fill(LABEL_INK);
   textAlign(CENTER, CENTER);
   textStyle(BOLD);
-  textSize(w * 0.15);
+  textSize(min(w * 0.15, h * 0.4));
   text('(worder)', x + w / 2, y + h / 2);
 }
 
@@ -797,7 +839,7 @@ function renderUI() {
 
   if (p === 'place') {
     setHeading(`Place the ${game.current.letter} card`);
-    ui.placeIntro.textContent = `Pick a spot for ${cardName(game.current)}, or click a dashed space on the board.`;
+    ui.placeIntro.textContent = `Place it directly below or to the right of a card: tap a dashed space on the board or pick a spot here.`;
     ui.spotList.innerHTML = '';
     for (const cand of getCandidates()) {
       const li = document.createElement('li');
@@ -831,7 +873,7 @@ function renderUI() {
         <label for="${id}">${label} <span class="seq">${line.seq.split('').join(' ')}</span></label>
         <p class="help" id="${id}-help">${help}</p>
         <input id="${id}" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
-               maxlength="12" aria-invalid="false" aria-describedby="${id}-help ${id}-err ${id}-hint">
+               maxlength="${MAX_WORD_LENGTH + 4}" aria-invalid="false" aria-describedby="${id}-help ${id}-err ${id}-hint">
         <p class="field-error" id="${id}-err" aria-live="polite"></p>
         <p class="field-hint" id="${id}-hint" aria-live="polite"></p>`;
       ui.wordFields.appendChild(wrap);

@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="worder">
+  <meta name="theme-color" content="#3b2618">
   <title>(worder) — a word-order card game</title>
   <script src="./libraries/p5.js"></script>
   <link rel="stylesheet" type="text/css" href="style.css">
@@ -12,8 +16,13 @@
 
   <header class="site-header">
     <h1>(worder)</h1>
-    <p class="byline">A digital version of <cite>Worder</cite> by Jason Tagmire, art by George Tagmire (Button Shy Games). 1+ players · ages 8+ · about 10 minutes.</p>
+    <p class="byline">A digital version of <cite>Worder</cite> by Jason Tagmire, art by George Tagmire (Button Shy Games).</p>
+    <nav class="quick-links" aria-label="Page sections">
+      <a href="#scoreboard">Scoreboard</a>
+      <a href="#rules">How to play</a>
+    </nav>
   </header>
+  <p class="rotate-tip">Tip: turn your phone sideways for a bigger board.</p>
 
   <main id="game">
     <section id="board-section" aria-labelledby="board-heading">
@@ -28,12 +37,6 @@
     <section id="panel" aria-labelledby="panel-heading">
       <h2 id="panel-heading" tabindex="-1">Loading…</h2>
       <p id="status" role="status" aria-live="polite"></p>
-
-      <!-- Running score, shown once a rule is chosen -->
-      <div id="live-score" class="live-score" hidden>
-        <h3 id="live-score-heading">Score so far: <span id="player-label"></span></h3>
-        <dl id="live-score-list" class="score-list compact"></dl>
-      </div>
 
       <!-- Phase 1: choose restriction type -->
       <div id="mode-controls" hidden>
@@ -78,6 +81,12 @@
         <button type="button" id="play-again" class="btn primary">Play again</button>
       </div>
 
+      <!-- Running score, shown once a rule is chosen -->
+      <div id="live-score" class="live-score" hidden>
+        <h3 id="live-score-heading">Score so far: <span id="player-label"></span></h3>
+        <dl id="live-score-list" class="score-list compact"></dl>
+      </div>
+
       <h3>Words played</h3>
       <ol id="word-log" class="word-log"></ol>
       <p id="word-log-empty" class="muted">No words yet.</p>
@@ -110,7 +119,7 @@
     <h3>Game end and scoring</h3>
     <p>The game ends when every card is placed or when you can't make a word. If you can't make a word, the card you couldn't use is removed. Then count the cards in your longest unbroken row and your longest unbroken column, and multiply them. Finally, subtract (must use) or add (cannot use) the restriction card's number.</p>
     <p>With 2 or more players, play together: agree on words as a team, or take turns with each new card.</p>
-    <p class="muted">Words are checked against the public-domain ENABLE word list (words of 2 to 8 letters).</p>
+    <p class="muted">Words are checked against the public-domain ENABLE word list (words of 2 to 16 letters).</p>
   </section>
 
   <script src="sketch.js"></script>
