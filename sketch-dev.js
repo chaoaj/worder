@@ -26,6 +26,10 @@ const MUST = 'must';
 const CANNOT = 'cannot';
 const WORD_LIST_URL = 'data/enable-words.json';
 const CARD_RATIO = 1.36;          // card height / width (matches the real cards)
+const SCORES_KEY = 'worder.scores.v1';
+const NAME_KEY = 'worder.player.v1';
+const MAX_SAVED_GAMES = 200;
+const SCOREBOARD_ROWS = 10;
 
 // Canvas palette
 const WOOD = '#3b2618';
@@ -50,6 +54,12 @@ let woodLayer = null;
 let lastDescription = '';
 const ui = {};
 
+// Saved scores (localStorage when available, memory otherwise)
+let savedGames = [];
+let playerName = 'Player 1';
+let latestGameId = null;
+let clearArmed = false;
+
 // ---------------------------------------------------------------------------
 // p5 lifecycle
 // ---------------------------------------------------------------------------
@@ -62,6 +72,9 @@ async function setup() {
   buildWoodLayer();
   grabUI();
   wireUI();
+  savedGames = loadSavedGames();
+  playerName = storageGet(NAME_KEY) || 'Player 1';
+  renderScoreboard();
 
   setHeading('Loading…');
   setStatus('Loading the word list…');
@@ -188,11 +201,14 @@ function newGame() {
     phase: 'mode',
   };
   searchCache.clear();
+  ui.playerName.value = playerName;
   renderUI();
-  setStatus(`Your restriction card is ${cardName(game.restriction)}. Choose how it limits your words.`);
+  setStatus(`Your restriction card is ${cardName(game.restriction)}. Enter your name and choose how it limits your words.`);
 }
 
 function chooseMode(mode) {
+  playerName = ui.playerName.value.trim().slice(0, 24) || 'Player 1';
+  storageSet(NAME_KEY, playerName);
   game.mode = mode;
   searchCache.clear();
   const r = game.restriction.letter;
@@ -278,7 +294,7 @@ function submitWords(event) {
   }
 
   game.lines.forEach((line, i) => game.log.push({ label: lineLabel(line), word: accepted[i] }));
-  const msg = `Accepted ${accepted.join(' and ')}. `;
+  const msg = `Accepted ${accepted.join(' and ')}. Score so far: ${computeScore().final}. `;
   game.current = null;
   game.pending = null;
   game.lines = [];
@@ -302,15 +318,21 @@ function giveHint() {
   setStatus('Hint shown under each word box.');
 }
 
-function endGame(reason, prefix = '', examples = []) {
+// Longest row x longest column, then +/- the restriction value
+function computeScore() {
   const row = longestRun(0, 1);
   const col = longestRun(1, 0);
   const product = row.length * col.length;
   const v = game.restriction.value;
   const adjust = game.mode === MUST ? -v : v;
-  game.end = { reason, row, col, product, adjust, final: product + adjust, examples };
+  return { row, col, product, adjust, final: product + adjust };
+}
+
+function endGame(reason, prefix = '', examples = []) {
+  game.end = { reason, examples, ...computeScore() };
   game.phase = 'over';
   game.current = null;
+  game.saveResult = saveGame();
   renderUI();
   setStatus(`${prefix}Game over. Final score: ${game.end.final}.`);
   ui.heading.focus();
@@ -482,6 +504,19 @@ function drawSidebar(L) {
     y += 18;
     const n = game.deck.length;
     for (let i = 0; i < min(n, 6); i++) drawCardBack(cx + i * 2, y + i * 2, cw * 0.9);
+  }
+
+  // Running score
+  if (game.mode && game.placed.size > 0) {
+    const sc = game.end ? game.end.final : computeScore().final;
+    const sy = height - L.pad - 46;
+    sideLabel(game.phase === 'over' ? 'FINAL SCORE' : 'SCORE', s / 2 + 6, sy);
+    noStroke();
+    fill(GOLD);
+    textAlign(CENTER, TOP);
+    textStyle(BOLD);
+    textSize(constrain(s * 0.2, 18, 30));
+    text(sc, s / 2 + 6, sy + 16);
   }
 }
 
@@ -717,6 +752,14 @@ function grabUI() {
     log: $('word-log'),
     logEmpty: $('word-log-empty'),
     boardTable: $('board-table'),
+    playerName: $('player-name'),
+    liveScore: $('live-score'),
+    liveScoreList: $('live-score-list'),
+    playerLabel: $('player-label'),
+    savedNote: $('saved-note'),
+    playerSummary: $('player-summary'),
+    scoreTable: $('score-table'),
+    clearScores: $('clear-scores'),
   });
 }
 
@@ -728,7 +771,10 @@ function wireUI() {
   ui.hint.addEventListener('click', giveHint);
   ui.changeSpot.addEventListener('click', changeSpot);
   ui.giveUp.addEventListener('click', giveUp);
-  ui.playAgain.addEventListener('click', () => { newGame(); ui.modeMust.focus(); });
+  ui.playAgain.addEventListener('click', () => { newGame(); ui.playerName.focus(); });
+  ui.playerName.addEventListener('keydown', e => { if (e.key === 'Enter') ui.modeMust.focus(); });
+  ui.clearScores.addEventListener('click', clearScores);
+  ui.clearScores.addEventListener('blur', disarmClear);
 }
 
 function setStatus(msg) { ui.status.textContent = msg; }
@@ -808,6 +854,12 @@ function renderUI() {
       <dt>Row × column</dt><dd>${e.row.length} × ${e.col.length} = ${e.product}</dd>
       <dt>${game.mode === MUST ? 'Must use' : 'Cannot use'} ${r.letter} (${r.word})</dt><dd>${sign}${abs(e.adjust)}</dd>
       <dt class="final">Final score</dt><dd class="final"><strong>${e.final}</strong></dd>`;
+    const sr = game.saveResult;
+    ui.savedNote.textContent = !sr ? '' : sr.firstGame
+      ? `Saved to the scoreboard for ${playerName}. First game recorded!`
+      : sr.personalBest
+        ? `Saved to the scoreboard. New personal best for ${playerName}! (Previous best: ${sr.previousBest})`
+        : `Saved to the scoreboard for ${playerName}. Personal best: ${sr.previousBest}.`;
     if (e.reason === 'stuck' && e.examples.length) {
       const bits = e.examples.map(({ line, words }) => words.length
         ? `${lineLabel(line)}: ${words.join(', ')}`
@@ -818,8 +870,10 @@ function renderUI() {
     }
   }
 
+  renderLiveScore();
   renderLog();
   renderBoardTable();
+  renderScoreboard();
   updateDescription();
 }
 
@@ -874,4 +928,150 @@ function updateDescription() {
     describe(desc);
     lastDescription = desc;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Running score + saved scoreboard
+// ---------------------------------------------------------------------------
+function renderLiveScore() {
+  const show = game.mode && game.phase !== 'over';
+  ui.liveScore.hidden = !show;
+  if (!show) return;
+  const sc = computeScore();
+  const r = game.restriction;
+  const sign = sc.adjust >= 0 ? '+' : '−';
+  ui.playerLabel.textContent = playerName;
+  ui.liveScoreList.innerHTML = `
+    <dt>Longest row × column</dt><dd>${sc.row.length} × ${sc.col.length} = ${sc.product}</dd>
+    <dt>${game.mode === MUST ? 'Must use' : 'Cannot use'} ${r.letter}</dt><dd>${sign}${abs(sc.adjust)}</dd>
+    <dt class="final">Total</dt><dd class="final"><strong>${sc.final}</strong></dd>`;
+}
+
+function saveGame() {
+  const e = game.end;
+  const mine = savedGames.filter(g => sameName(g.player, playerName));
+  const previousBest = mine.length ? Math.max(...mine.map(g => g.score)) : null;
+  const record = {
+    id: `${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+    player: playerName,
+    score: e.final,
+    mode: game.mode,
+    restriction: game.restriction.letter,
+    restrictionValue: game.restriction.value,
+    row: e.row.length,
+    col: e.col.length,
+    cards: game.placed.size,
+    words: game.log.map(x => x.word),
+    complete: e.reason === 'complete',
+    date: new Date().toISOString(),
+  };
+  savedGames.push(record);
+  if (savedGames.length > MAX_SAVED_GAMES) savedGames = savedGames.slice(-MAX_SAVED_GAMES);
+  storageSet(SCORES_KEY, JSON.stringify(savedGames));
+  latestGameId = record.id;
+  return {
+    firstGame: previousBest === null,
+    personalBest: previousBest !== null && e.final > previousBest,
+    previousBest,
+  };
+}
+
+function renderScoreboard() {
+  // Player summary
+  const mine = savedGames.filter(g => sameName(g.player, playerName));
+  if (mine.length) {
+    const scores = mine.map(g => g.score);
+    const best = Math.max(...scores);
+    const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const last = mine[mine.length - 1].score;
+    ui.playerSummary.textContent = `${playerName}: ${mine.length} game${mine.length === 1 ? '' : 's'} played, best ${best}, average ${avg.toFixed(1)}, last ${last}.`;
+  } else {
+    ui.playerSummary.textContent = `${playerName} has no saved games yet. Finish a game to get on the board.`;
+  }
+
+  if (!savedGames.length) {
+    ui.scoreTable.innerHTML = '';
+    ui.clearScores.hidden = true;
+    return;
+  }
+  ui.clearScores.hidden = false;
+
+  const top = savedGames.slice()
+    .sort((a, b) => b.score - a.score || a.date.localeCompare(b.date))
+    .slice(0, SCOREBOARD_ROWS);
+
+  let html = `<table class="scores"><caption>Top ${top.length} score${top.length === 1 ? '' : 's'} on this device</caption>
+    <thead><tr>
+      <th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Score</th>
+      <th scope="col">Rule</th><th scope="col">Row × column</th><th scope="col">Cards</th>
+      <th scope="col">Words</th><th scope="col">Date</th>
+    </tr></thead><tbody>`;
+  top.forEach((g, i) => {
+    const classes = [sameName(g.player, playerName) ? 'mine' : '', g.id === latestGameId ? 'latest' : ''].join(' ').trim();
+    const rule = `${g.mode === MUST ? 'Must use' : 'Cannot use'} ${g.restriction}`;
+    const latest = g.id === latestGameId ? '<span class="visually-hidden"> (this game)</span>' : '';
+    html += `<tr${classes ? ` class="${classes}"` : ''}>
+      <td class="num">${i + 1}${latest}</td>
+      <td>${escapeHTML(g.player)}${sameName(g.player, playerName) ? ' <span class="muted">(you)</span>' : ''}</td>
+      <td class="num"><strong>${g.score}</strong></td>
+      <td>${rule}</td>
+      <td class="num">${g.row} × ${g.col}</td>
+      <td class="num">${g.cards}${g.complete ? '' : '<span class="visually-hidden"> (stopped early)</span>'}</td>
+      <td class="words">${g.words.map(escapeHTML).join(', ')}</td>
+      <td>${formatDate(g.date)}</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  ui.scoreTable.innerHTML = html;
+}
+
+// Two-step clear so nobody wipes the board by accident (no browser dialogs)
+function clearScores() {
+  if (!clearArmed) {
+    clearArmed = true;
+    ui.clearScores.textContent = 'Press again to delete all saved scores';
+    setStatus('Press "Clear saved scores" again to confirm. This can\'t be undone.');
+    return;
+  }
+  savedGames = [];
+  latestGameId = null;
+  storageSet(SCORES_KEY, JSON.stringify(savedGames));
+  disarmClear();
+  renderScoreboard();
+  setStatus('All saved scores were deleted.');
+  document.getElementById('scoreboard-heading').focus();
+}
+
+function disarmClear() {
+  clearArmed = false;
+  ui.clearScores.textContent = 'Clear saved scores';
+}
+
+function loadSavedGames() {
+  try {
+    const parsed = JSON.parse(storageGet(SCORES_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter(g => g && typeof g.score === 'number') : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+// localStorage can be missing or blocked (private mode, some embeds)
+const memoryStore = {};
+function storageGet(k) {
+  try { return window.localStorage.getItem(k); } catch (err) { return memoryStore[k] ?? null; }
+}
+function storageSet(k, v) {
+  try { window.localStorage.setItem(k, v); } catch (err) { memoryStore[k] = v; }
+}
+
+function sameName(a, b) { return String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); }
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function escapeHTML(t) {
+  return String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }

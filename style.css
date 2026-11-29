@@ -196,6 +196,61 @@ a:focus-visible {
 .score-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .score-list .final { font-size: 1.25rem; border-top: 2px solid var(--ink); padding-top: 0.3rem; }
 
+.score-list.compact { margin: 0.25rem 0 0; font-size: 0.95rem; }
+.score-list.compact .final { font-size: 1.1rem; }
+
+.live-score {
+  background: var(--paper);
+  border: 1px solid #c9bda5;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem 0.6rem;
+  margin-bottom: 0.75rem;
+}
+#panel .live-score h3 { border-top: 0; padding-top: 0; margin: 0; font-size: 1rem; }
+
+.name-field { margin: 0.25rem 0 0.75rem; }
+.name-field label { display: block; font-weight: 600; }
+.name-field .help { margin: 0.1rem 0 0.35rem; color: var(--muted); font-size: 0.95rem; }
+.name-field input {
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  padding: 0.35rem 0.6rem;
+  border: 2px solid #5f5545;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.saved-note { color: var(--success); font-weight: 600; }
+.saved-note:empty { display: none; }
+
+.scoreboard {
+  max-width: 1280px;
+  margin: 0 auto 1rem;
+  padding: 0 1.25rem;
+}
+.scoreboard h2 { border-top: 2px solid #c9bda5; padding-top: 1rem; }
+table.scores {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 900px;
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.95rem;
+}
+table.scores caption { text-align: left; font-weight: 600; padding-bottom: 0.3rem; }
+table.scores th, table.scores td {
+  border: 1px solid #8a7e6a;
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+table.scores thead th { background: var(--paper-dark); }
+table.scores td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.scores tr.mine { background: #fff4d1; }
+table.scores tr.latest td:first-child { border-left: 5px solid var(--accent); }
+table.scores .words { font-family: "Courier New", Courier, monospace; font-weight: 700; }
+
 .word-log { padding-left: 1.4rem; margin: 0; }
 .word-log li { margin: 0.15rem 0; }
 .word-log .w { font-family: "Courier New", Courier, monospace; font-weight: 700; letter-spacing: 0.06em; }
@@ -212,3 +267,6 @@ a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+#scoreboard-heading:focus { outline: none; }
+#scoreboard-heading:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
