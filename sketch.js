@@ -140,9 +140,7 @@ function fitCanvas() {
 }
 function updateHeaderHeight() {
   const header = document.querySelector('.site-header');
-  const tip = document.querySelector('.rotate-tip');
-  let h = header ? header.offsetHeight : 56;
-  if (tip && tip.offsetParent !== null) h += tip.offsetHeight + 4;
+  const h = header ? header.offsetHeight : 56;
   document.documentElement.style.setProperty('--header-h', `${h}px`);
 }
 
@@ -445,7 +443,7 @@ function canvasSize() {
   const holder = document.getElementById('canvas-holder');
   const w = holder ? holder.clientWidth : 800;
   const h = holder ? holder.clientHeight : 600;
-  return [max(240, floor(w)), max(200, floor(h))];
+  return [max(120, floor(w)), max(120, floor(h))];
 }
 
 function buildWoodLayer() {
@@ -531,7 +529,7 @@ function drawSidebar(L) {
   if (game.phase === 'over' && game.removed) {
     sideLabel('REMOVED', mid, y);
     y += labelH;
-    drawCard(game.removed, cx, y, cw, { faded: true });
+    drawCard(game.removed, cx, y, cw);   // full opacity so its text keeps 4.5:1+
   } else {
     sideLabel('IN HAND', mid, y);
     y += labelH;
@@ -600,7 +598,7 @@ function drawBoard(L) {
   // Final scoring runs
   if (game.phase === 'over' && game.end) {
     if (game.end.row.length) outlineRun(L, game.end.row, GOLD, 4);
-    if (game.end.col.length) outlineRun(L, game.end.col, SKY, 4, 8);
+    if (game.end.col.length) outlineRun(L, game.end.col, SKY, 4, -6);   // outside the gold row outline
   }
 
   // Candidate spots
@@ -633,7 +631,16 @@ function drawCandidate(R, active) {
   drawingContext.setLineDash([]);
   pop();
   if (active && game.current) {
-    drawCard(game.current, R.x, R.y, R.w, { faded: true });
+    // Preview at full opacity (keeps text contrast); dashed gold frame on top marks it as a preview
+    drawCard(game.current, R.x, R.y, R.w);
+    push();
+    noFill();
+    stroke(GOLD);
+    strokeWeight(4);
+    drawingContext.setLineDash([7, 6]);
+    rect(R.x - 3, R.y - 3, R.w + 6, R.h + 6, 10);
+    drawingContext.setLineDash([]);
+    pop();
   } else {
     noStroke();
     fill(LABEL_INK);
@@ -682,20 +689,33 @@ function drawCard(card, x, y, w, opts = {}) {
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, TWO_PI); ctx.fill();
 
-  // Letter
-  noStroke();
-  fill('#141414');
+  // Letter. Large bold letters meet 3:1 on every disc colour. When a crowded
+  // board shrinks them below WCAG "large text" (18.66px bold) they need 4.5:1,
+  // so a thin card-coloured outline is added; disc colours stay exact.
+  const letterSize = rInner * 1.35;
   textFont('Courier New');
   textStyle(BOLD);
   textAlign(CENTER, CENTER);
-  textSize(rInner * 1.35);
+  textSize(letterSize);
+  if (letterSize < 18.66) {
+    noFill();
+    stroke(CARD_FACE);
+    strokeWeight(max(1.5, letterSize * 0.16));
+    drawingContext.lineJoin = 'round';
+    text(card.letter, cx, cy + rInner * 0.06);
+  }
+  noStroke();
+  fill('#141414');
   text(card.letter, cx, cy + rInner * 0.06);
 
-  // Value word
+  // Value word, shrunk if needed so it always fits inside the card
+  const label = `(${card.word})`;
   fill('#3a3a3a');
   textStyle(NORMAL);
   textSize(max(9, w * 0.11));
-  text(`(${card.word})`, cx, y + h * 0.86);
+  const fitW = w * 0.9;
+  if (textWidth(label) > fitW) textSize(textSize() * fitW / textWidth(label));
+  text(label, cx, y + h * 0.86);
   ctx.globalAlpha = 1;
   pop();
 }
@@ -717,7 +737,7 @@ function drawCardBack(x, y, w, h = w * CARD_RATIO * 0.5) {
 function drawEmptySlot(x, y, w, h) {
   push();
   noFill();
-  stroke(255, 255, 255, 70);
+  stroke('#b3a58f');            // 4.9:1 on the wood (non-text 3:1)
   strokeWeight(1.5);
   drawingContext.setLineDash([5, 5]);
   rect(x, y, w, h, w * 0.06);
@@ -820,7 +840,10 @@ function wireUI() {
   ui.changeSpot.addEventListener('click', changeSpot);
   ui.giveUp.addEventListener('click', giveUp);
   ui.playAgain.addEventListener('click', () => { newGame(); ui.playerName.focus(); });
-  ui.playerName.addEventListener('keydown', e => { if (e.key === 'Enter') ui.modeMust.focus(); });
+  // Enter in the name box moves to the rule buttons but never picks one by itself (WCAG 3.2.2)
+  ui.playerName.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); ui.modeMust.focus(); }
+  });
   ui.clearScores.addEventListener('click', clearScores);
   ui.clearScores.addEventListener('blur', disarmClear);
   ui.exportScores.addEventListener('click', exportScores);
@@ -1040,6 +1063,7 @@ function renderScoreboard() {
   }
 
   ui.exportScores.disabled = !savedGames.length;
+  ui.scoreTable.hidden = !savedGames.length;   // no empty focusable scroll box
   if (!savedGames.length) {
     ui.scoreTable.innerHTML = '';
     ui.clearScores.hidden = true;

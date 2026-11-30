@@ -155,6 +155,8 @@ table.board thead th, table.board tbody th { background: var(--paper-dark); }
   -webkit-overflow-scrolling: touch;
 }
 #panel h2 { margin: 0 0 0.2rem; font-size: 1.35rem; line-height: 1.2; }
+#panel:focus { outline: none; }
+#panel:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 #panel h2:focus { outline: none; }
 #panel h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 #panel h3 { font-size: 1.05rem; margin: 1rem 0 0.4rem; border-top: 1px solid #c9bda5; padding-top: 0.75rem; }
@@ -190,6 +192,14 @@ table.board thead th, table.board tbody th { background: var(--paper-dark); }
   .btn.danger:hover { background: #6b140d; }
 }
 .btn:active { transform: translateY(1px); }
+.btn:disabled,
+.btn:disabled:hover {
+  background: #e6dcc6;
+  color: #4d4438;            /* 7.0:1 on its background */
+  border-color: #8a7e6a;
+  cursor: not-allowed;
+  transform: none;
+}
 .btn .sub { display: block; font-weight: 400; font-size: 0.88rem; }
 .button-row .btn { flex: 1 1 auto; }
 
@@ -285,7 +295,10 @@ a:focus-visible {
 .scoreboard h2, .rules h2 { border-top: 2px solid #c9bda5; padding-top: 1rem; }
 #scoreboard-heading:focus { outline: none; }
 #scoreboard-heading:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-#score-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* position:relative keeps hidden screen-reader text inside the scroll box
+   so it can't widen the page (WCAG 1.4.10 Reflow) */
+#score-table { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+#score-table:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 table.scores {
   border-collapse: collapse;
   width: 100%;
@@ -329,7 +342,8 @@ table.scores .words { font-family: "Courier New", Courier, monospace; font-weigh
 @media (orientation: portrait) and (max-width: 600px) {
   .rotate-tip {
     display: block;
-    margin: 0 1rem 0.25rem;
+    flex: 1 1 100%;
+    margin: 0.25rem 0 0;
     padding: 0.35rem 0.6rem;
     background: #fff4d1;
     border-left: 4px solid var(--accent);
@@ -337,6 +351,18 @@ table.scores .words { font-family: "Courier New", Courier, monospace; font-weigh
   }
   #board-section { height: 46vh; height: 46dvh; min-height: 260px; }
   .byline { display: none; }
+}
+
+/* ---------- Narrow screens of any orientation (incl. 400% zoom, WCAG 1.4.10):
+   always stack so the board never gets squeezed ---------- */
+@media (max-width: 600px) {
+  #game {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+  #board-section { height: max(240px, 46vh); height: max(240px, 46dvh); min-height: 240px; }
+  #panel { overflow: visible; }
 }
 
 /* ---------- Short landscape screens (phones sideways) ---------- */
