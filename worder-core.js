@@ -1,8 +1,7 @@
 /*
- * (worder) shared core — used by both the full version (sketch.js) and the
- * phone version (phone.js). Card data, word rules, board logic, scoring,
- * saved scores and card drawing live here so both versions play identically.
- * Built for p5.js 2.4. Load this file BEFORE sketch.js or phone.js.
+ * (worder) shared core: card data, word rules, board logic, scoring,
+ * saved scores and card drawing. The layout and controls are in sketch.js.
+ * Built for p5.js 2.4. Load this file BEFORE sketch.js.
  */
 
 // ---------------------------------------------------------------------------

@@ -12,123 +12,167 @@
   <link rel="stylesheet" type="text/css" href="style.css">
 </head>
 <body>
-  <a class="skip-link" href="#panel">Skip to game controls</a>
+  <a class="skip-link" href="#controls">Skip to game controls</a>
 
-  <header class="site-header">
-    <h1>(worder)</h1>
-    <p class="byline">A digital version of <cite>Worder</cite> by Jason Tagmire, art by George Tagmire (Button Shy Games).</p>
-    <nav class="quick-links" aria-label="Page sections">
-      <a href="#scoreboard">Scoreboard</a>
-      <a href="#rules">How to play</a>
-      <a href="phone.html">Phone version</a>
-    </nav>
-    <p class="rotate-tip">Tip: try the <a href="phone.html">phone version</a>, or turn your phone sideways for a bigger board.</p>
-  </header>
+  <div id="app">
+    <header class="topbar">
+      <h1>(worder)</h1>
+      <p class="byline">A digital version of <cite>Worder</cite> by Jason Tagmire, art by George Tagmire (Button Shy Games)</p>
+      <p id="score-pill" class="score-pill"><span class="visually-hidden">Current score: </span><span id="score-value">0</span></p>
+      <!-- shown on wide screens; on phones these live in the Menu -->
+      <button type="button" id="top-scores" class="top-btn wide-only" aria-haspopup="dialog" aria-controls="scores-dialog">Scoreboard</button>
+      <button type="button" id="top-rules" class="top-btn wide-only" aria-haspopup="dialog" aria-controls="rules-dialog">How to play</button>
+      <button type="button" id="menu-btn" class="top-btn" aria-haspopup="dialog" aria-controls="menu-dialog">
+        <span aria-hidden="true" class="burger"></span>Menu
+      </button>
+    </header>
 
-  <main id="game">
-    <section id="board-section" aria-labelledby="board-heading">
-      <h2 id="board-heading" class="visually-hidden">Game board</h2>
-      <div id="canvas-holder"></div>
-      <details id="board-text">
-        <summary>Board as a table</summary>
-        <div id="board-table"></div>
-      </details>
-    </section>
+    <main id="game">
+      <section id="board" aria-labelledby="board-heading">
+        <h2 id="board-heading" class="visually-hidden">Game board</h2>
+        <div id="canvas-holder"></div>
+      </section>
 
-    <section id="panel" aria-labelledby="panel-heading" tabindex="-1">
-      <h2 id="panel-heading" tabindex="-1">Loading…</h2>
-      <p id="status" role="status" aria-live="polite"></p>
+      <section id="controls" aria-labelledby="phase-heading" tabindex="-1">
+        <h2 id="phase-heading" tabindex="-1">Loading…</h2>
+        <p id="status" role="status" aria-live="polite"></p>
 
-      <!-- Phase 1: choose restriction type -->
-      <div id="mode-controls" hidden>
-        <div class="name-field">
-          <label for="player-name">Player name</label>
-          <p class="help" id="player-name-help">Your scores are saved under this name on this device.</p>
-          <input id="player-name" type="text" autocomplete="nickname" maxlength="24" aria-describedby="player-name-help">
+        <!-- 1. Pick the restriction rule -->
+        <div id="mode-controls" hidden>
+          <label for="player-name" class="field-label">Player name</label>
+          <p class="small-note" id="player-name-help">Scores are saved under this name on this device.</p>
+          <input id="player-name" type="text" autocomplete="nickname" maxlength="24" enterkeyhint="next" aria-describedby="player-name-help">
+          <p id="mode-intro" class="small-note"></p>
+          <div class="two-up">
+            <button type="button" id="mode-must" class="btn primary stack"></button>
+            <button type="button" id="mode-cannot" class="btn primary stack"></button>
+          </div>
+          <button type="button" id="reshuffle" class="btn quiet">Reshuffle</button>
         </div>
-        <p id="mode-intro"></p>
-        <div class="button-row">
-          <button type="button" id="mode-must" class="btn primary"></button>
-          <button type="button" id="mode-cannot" class="btn primary"></button>
+
+        <!-- 2. Place the drawn card -->
+        <div id="place-controls" hidden>
+          <p class="small-note">Tap or click a <strong>+</strong> on the board, or choose a spot:</p>
+          <ul id="spot-list" class="spot-list"></ul>
         </div>
-        <button type="button" id="reshuffle" class="btn secondary">Reshuffle</button>
-      </div>
 
-      <!-- Phase 2: choose where to place the drawn card -->
-      <div id="place-controls" hidden>
-        <p id="place-intro"></p>
-        <ul id="spot-list" class="spot-list"></ul>
-      </div>
+        <!-- 3. Make words -->
+        <form id="word-form" hidden novalidate>
+          <div id="word-fields"></div>
+          <p id="typed" class="visually-hidden" aria-live="polite"></p>
+          <div id="keyboard" class="keyboard" role="group" aria-label="Letter keys"></div>
+          <div class="key-actions">
+            <button type="button" id="hint-btn" class="btn secondary">Hint</button>
+            <button type="button" id="back-btn" class="btn secondary" aria-label="Delete last letter"><span aria-hidden="true">⌫</span> Delete</button>
+            <button type="submit" class="btn primary">Submit</button>
+          </div>
+          <div class="two-up small">
+            <button type="button" id="change-spot" class="btn secondary">Different spot</button>
+            <button type="button" id="give-up" class="btn danger">I can't make a word</button>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="letter-keys">
+            Show on-screen letter keys
+          </label>
+        </form>
 
-      <!-- Phase 3: enter words -->
-      <form id="word-form" hidden novalidate>
-        <div id="word-fields"></div>
-        <div class="button-row">
-          <button type="submit" class="btn primary">Submit</button>
-          <button type="button" id="hint-btn" class="btn secondary">Hint</button>
+        <!-- 4. Game over -->
+        <div id="over-controls" hidden>
+          <p id="end-reason"></p>
+          <dl id="score-list" class="score-list"></dl>
+          <p id="saved-note" class="saved-note"></p>
+          <p id="end-examples" class="small-note"></p>
+          <div class="two-up">
+            <button type="button" id="play-again" class="btn primary">Play again</button>
+            <button type="button" id="over-scores" class="btn secondary">Scoreboard</button>
+          </div>
         </div>
-        <div class="button-row">
-          <button type="button" id="change-spot" class="btn secondary">Choose a different spot</button>
-          <button type="button" id="give-up" class="btn danger">I can't make a word</button>
+
+        <!-- Extra detail shown when there's room (tablets / computers) -->
+        <div id="panel-extras" class="panel-extras">
+          <div id="live-score" class="live-score" hidden>
+            <h3>Score so far: <span id="player-label"></span></h3>
+            <dl id="live-score-list" class="score-list compact"></dl>
+          </div>
+          <h3>Words played</h3>
+          <ol id="panel-log" class="word-log"></ol>
+          <p id="panel-log-empty" class="small-note">No words yet.</p>
         </div>
-      </form>
+      </section>
+    </main>
+  </div>
 
-      <!-- Phase 4: game over -->
-      <div id="over-controls" hidden>
-        <p id="end-reason"></p>
-        <dl id="score-list" class="score-list"></dl>
-        <p id="saved-note" class="saved-note"></p>
-        <p id="end-examples"></p>
-        <button type="button" id="play-again" class="btn primary">Play again</button>
-      </div>
+  <!-- Menu -->
+  <dialog id="menu-dialog" aria-labelledby="menu-title">
+    <div class="dialog-head">
+      <h2 id="menu-title">Menu</h2>
+      <button type="button" class="btn secondary close-btn" data-close>Close</button>
+    </div>
+    <div class="menu-list">
+      <button type="button" id="menu-new" class="btn secondary">New game</button>
+      <button type="button" id="menu-scores" class="btn secondary">Scoreboard</button>
+      <button type="button" id="menu-details" class="btn secondary">Words played &amp; board table</button>
+      <button type="button" id="menu-rules" class="btn secondary">How to play</button>
+    </div>
+    <p class="small-note credit">A digital version of <cite>Worder</cite> by Jason Tagmire, art by George Tagmire (Button Shy Games). 1+ players · ages 8+ · about 10 minutes.</p>
+  </dialog>
 
-      <!-- Running score, shown once a rule is chosen -->
-      <div id="live-score" class="live-score" hidden>
-        <h3 id="live-score-heading">Score so far: <span id="player-label"></span></h3>
-        <dl id="live-score-list" class="score-list compact"></dl>
-      </div>
-
-      <h3>Words played</h3>
-      <ol id="word-log" class="word-log"></ol>
-      <p id="word-log-empty" class="muted">No words yet.</p>
-    </section>
-  </main>
-
-  <section id="scoreboard" class="scoreboard" aria-labelledby="scoreboard-heading">
-    <h2 id="scoreboard-heading" tabindex="-1">Scoreboard</h2>
+  <!-- Scoreboard -->
+  <dialog id="scores-dialog" class="wide" aria-labelledby="scores-title">
+    <div class="dialog-head">
+      <h2 id="scores-title">Scoreboard</h2>
+      <button type="button" class="btn secondary close-btn" data-close>Close</button>
+    </div>
     <p id="player-summary"></p>
     <div id="score-table" role="region" aria-label="Top scores table (scrolls sideways)" tabindex="0"></div>
-    <div class="button-row file-row">
+    <div class="menu-list row">
       <button type="button" id="export-scores" class="btn primary">Save scores to file</button>
       <button type="button" id="import-scores" class="btn secondary">Load scores from file</button>
       <button type="button" id="clear-scores" class="btn secondary">Clear saved scores</button>
     </div>
     <input type="file" id="import-file" accept=".json,application/json" class="visually-hidden" tabindex="-1" aria-hidden="true">
     <p id="file-status" class="file-status" role="status" aria-live="polite"></p>
-    <p class="muted file-help">Scores are kept in this browser. Use <strong>Save scores to file</strong> to keep a JSON backup or move scores to another device. <strong>Load scores from file</strong> adds that file's games to the ones already here; games already saved are skipped, so you can keep loading and re-saving the same file over time.</p>
-  </section>
+    <p class="small-note">Scores are kept in this browser. Use <strong>Save scores to file</strong> to keep a JSON backup or move scores to another device. <strong>Load scores from file</strong> adds that file's games to the ones already here and skips games already saved, so you can keep loading and re-saving the same file over time.</p>
+  </dialog>
 
-  <section id="rules" class="rules" aria-labelledby="rules-heading">
-    <h2 id="rules-heading">How to play</h2>
+  <!-- Words played + board table -->
+  <dialog id="details-dialog" aria-labelledby="details-title">
+    <div class="dialog-head">
+      <h2 id="details-title">Words played &amp; board table</h2>
+      <button type="button" class="btn secondary close-btn" data-close>Close</button>
+    </div>
+    <h3>Words played</h3>
+    <ol id="word-log" class="word-log"></ol>
+    <p id="word-log-empty" class="small-note">No words yet.</p>
+    <h3>Board</h3>
+    <div id="board-table" class="table-scroll" role="region" aria-label="Board table" tabindex="0"></div>
+  </dialog>
+
+  <!-- Rules -->
+  <dialog id="rules-dialog" class="wide" aria-labelledby="rules-title">
+    <div class="dialog-head">
+      <h2 id="rules-title">How to play</h2>
+      <button type="button" class="btn secondary close-btn" data-close>Close</button>
+    </div>
     <p><em>Worder</em> is about the order of letters. You connect letter cards, then come up with a word where those letters show up in that same order.</p>
     <h3>Setup</h3>
-    <p>The 9 letter cards are shuffled and one is set aside face up as your <strong>restriction</strong>. You choose one of two rules for the whole game:</p>
+    <p>The 9 letter cards are shuffled and one is set aside face up as your <strong>restriction</strong>. Pick one rule for the whole game:</p>
     <ul>
       <li><strong>Must use:</strong> every word must contain the restriction letter. At the end, the card's number is <strong>subtracted</strong> from your score.</li>
       <li><strong>Cannot use:</strong> no word may contain the restriction letter. At the end, the card's number is <strong>added</strong> to your score.</li>
     </ul>
     <h3>Gameplay</h3>
     <ol>
-      <li>The first card goes in the top-left corner. Say a word that uses that letter (following your restriction).</li>
+      <li>The first card goes in the top-left corner. Give a word that uses that letter (following your restriction).</li>
       <li>Draw the next card. It can only go <strong>directly below</strong> or <strong>directly to the right of</strong> a card already on the table.</li>
       <li>For each row and column the new card connects to, give a word that contains those letters in order: left to right for rows, top to bottom for columns.</li>
-      <li>Letters don't have to be next to each other in the word, and they can appear more than once. Only the order has to be there somewhere. Example: with <em>L</em> required and <em>T S</em> on the table, both <em>LighTS</em> and <em>saLuTeS</em> work.</li>
+      <li>Letters don't have to be next to each other in the word, and they can appear more than once. Example: with <em>L</em> required and <em>T S</em> on the table, both <em>LighTS</em> and <em>saLuTeS</em> work.</li>
     </ol>
     <h3>Game end and scoring</h3>
-    <p>The game ends when every card is placed or when you can't make a word. If you can't make a word, the card you couldn't use is removed. Then count the cards in your longest unbroken row and your longest unbroken column, and multiply them. Finally, subtract (must use) or add (cannot use) the restriction card's number.</p>
+    <p>The game ends when every card is placed or when you can't make a word (that card is removed). Count the cards in your longest unbroken row and your longest unbroken column, and multiply them. Then subtract (must use) or add (cannot use) the restriction card's number.</p>
     <p>With 2 or more players, play together: agree on words as a team, or take turns with each new card.</p>
-    <p class="muted">Words are checked against the public-domain ENABLE word list (words of 2 to 16 letters).</p>
-  </section>
+    <p class="small-note">Words are checked against the public-domain ENABLE word list (words of 2 to 16 letters).</p>
+  </dialog>
 
   <script src="worder-core.js"></script>
   <script src="sketch.js"></script>
