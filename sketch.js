@@ -4,15 +4,15 @@
  *
  * One responsive version for phones, tablets and computers:
  *   - the whole game fits on one screen in any orientation (layout in style.css)
- *   - on-screen letter keys (on by default for touch screens) so a phone's
- *     keyboard doesn't cover the board; computers type normally
+ *   - on-screen letter keys (shown by default) so a phone's keyboard doesn't
+ *     cover the board; a physical keyboard always works too
  *   - menu, scoreboard, words played and rules open as dialogs
  * Rules, scoring, saved scores and card drawing come from worder-core.js.
  * Every canvas action also has an HTML control, so the game works with a
  * keyboard and a screen reader.
  */
 
-const LETTER_KEYS_KEY = 'worder.letterKeys.v1';
+const LETTER_KEYS_KEY = 'worder.letterKeys.v2';   // v2: keys shown by default everywhere
 const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 
 const ui = {};
@@ -40,9 +40,9 @@ async function setup() {
 
   savedGames = loadSavedGames();
   playerName = storageGet(NAME_KEY) || 'Player 1';
-  // Default: letter keys on touch screens, normal typing with a mouse/trackpad
-  const savedKeys = storageGet(LETTER_KEYS_KEY);
-  showLetterKeys = savedKeys === null ? window.matchMedia('(pointer: coarse)').matches : savedKeys === '1';
+  // On-screen letter keys are shown on every device unless the player hides them.
+  // (Typing on a physical keyboard always works too.)
+  showLetterKeys = storageGet(LETTER_KEYS_KEY) !== '0';
   ui.letterKeys.checked = showLetterKeys;
 
   setHeading('Loading…');

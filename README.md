@@ -7,7 +7,7 @@ Place letter cards below or to the right of cards on the table, then name words 
 - Words are checked against the public-domain ENABLE word list (`data/enable-words.json`, 2–16 letter words).
 - Fully playable by keyboard and screen reader: every board action is also an HTML button, the board is described with `describe()` and available as a table, and status updates are announced in a live region.
 - Scores are saved in the browser (`localStorage`). Use **Save scores to file** / **Load scores from file** on the scoreboard to back them up as JSON (`worder-scores-YYYY-MM-DD.json`) and merge them back in later; duplicate games are skipped.
-- **One responsive version** for phones, tablets and computers: the game always fits on one screen (board and controls stacked when upright, side by side when sideways or on wide screens). On-screen letter keys are on by default for touch screens, and computers type normally; a switch in the panel changes this. `phone.html` now redirects to the main game.
+- **One responsive version** for phones, tablets and computers: the game always fits on one screen (board and controls stacked when upright, side by side when sideways or on wide screens). On-screen letter keys are shown by default on every device (a physical keyboard works too); a switch in the panel hides them. `phone.html` now redirects to the main game.
 - Code layout: `worder-core.js` (cards, word rules, scoring, saved scores, card drawing) and `sketch.js` (layout, controls, dialogs); styles in `style.css`.
 - Run from a local web server (e.g. VS Code Live Server); `loadJSON` will not work from `file://`.
 
